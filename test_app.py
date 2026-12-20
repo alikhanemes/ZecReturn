@@ -8,11 +8,12 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from app import create_app
+from zcash import format_taz, testnet_address
 
 
-# A ZIP 321 example and a synthetic address used only for local form tests.
+# Public testnet examples for offline tests only. Never fund these addresses.
 ORGANIZER = "ztestsapling10yy2ex5dcqkclhc7z7yrnjq2z6feyjad56ptwlfgmy77dmaqqrl9gyhprdx59qgmsnyfska2kez"
-ATTENDEE = "utest1" + "q" * 120
+ATTENDEE = "utest1jha9q2fwxjug08svdhza6jgmvvfdqyujqes80kj2gpmjsytcltjsslzpjj5gy8z2958yhdlqn4568jeu5d9fec6yme4rh3g4lqvvkjh8"
 PAYMENT = "a1" * 32
 REFUND = "b2" * 32
 
@@ -61,9 +62,29 @@ class RefundDeskTest(unittest.TestCase):
         uri = unescape(re.search(rb'href="(zcash:[^"]+)"', response.data)[1].decode())
         request = urlsplit(uri)
         query = parse_qs(request.query)
+        self.assertEqual(request.scheme, "zcash")
         self.assertEqual(request.path, address)
+        self.assertEqual(set(query), {"amount", "memo"})
+        self.assertRegex(query["memo"][0], r"^[a-zA-Z0-9_-]+$")
         self.assertEqual(query["amount"], ["0.01"])
         self.assertEqual(base64.urlsafe_b64decode(query["memo"][0] + "==").decode(), memo)
+
+    def test_network_checksum_and_organizer_address(self):
+        self.assertEqual(testnet_address(ATTENDEE.upper()), ATTENDEE)
+        self.assertEqual(testnet_address(ORGANIZER), ORGANIZER)
+        for address in (ATTENDEE[:-1] + "q", ORGANIZER[:-1] + "q", "u1" + ATTENDEE[6:],
+                        "tmEZhbWHTpdKMw5it8YDspUXSMGQyFwovpU", "U" + ATTENDEE[1:],
+                        "utest1" + "q" * 120, ORGANIZER.upper(), "", ATTENDEE + "?amount=1"):
+            with self.subTest(address=address):
+                response = self.attendee.post("/book", data={
+                    "csrf": self.csrf(self.attendee.get("/")), "refund_address": address,
+                }, follow_redirects=True)
+                self.assertIn(b"Check the address and checksum", response.data)
+        self.assertIn(b"No tickets yet", self.organizer.get("/organizer").data)
+
+    def test_exact_zatoshis(self):
+        for value, expected in [(1, "0.00000001"), (100_000_000, "1"), (123_456_789, "1.23456789")]:
+            self.assertEqual(format_taz(value), expected)
 
     def test_ticket_payment_cancellation_and_refund(self):
         receipt_url, ticket = self.book()

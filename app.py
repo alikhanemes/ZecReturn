@@ -1,20 +1,19 @@
-import base64
 import io
 import os
 import re
 import secrets
 import sqlite3
 from pathlib import Path
-from urllib.parse import urlencode
 
 import qrcode
 from flask import Flask, abort, flash, g, redirect, render_template, request, send_file, session, url_for
 from qrcode.image.svg import SvgPathImage
 
+from zcash import format_taz, payment_request, testnet_address
+
 
 EVENT_NAME = "Campus Repair Workshop"
 PRICE_ZAT = 1_000_000
-TESTNET_ADDRESS = re.compile(r"(?:utest|zutest|ztestsapling)1[qpzry9x8gf2tvdw0s3jn54khce6mua7l]{75,490}")
 TXID = re.compile(r"[0-9a-f]{64}")
 
 SCHEMA = """
@@ -48,32 +47,6 @@ FROM tickets
 LEFT JOIN transfers AS payment ON payment.ticket = tickets.reference AND payment.kind = 'payment'
 LEFT JOIN transfers AS refund ON refund.ticket = tickets.reference AND refund.kind = 'refund'
 """
-
-
-def format_taz(zatoshis):
-    whole, fraction = divmod(zatoshis, 100_000_000)
-    return f"{whole}.{fraction:08d}".rstrip("0").rstrip(".")
-
-
-def testnet_address(value):
-    address = value.strip()
-    if address != address.lower() and address != address.upper():
-        return None
-    address = address.lower()
-    return address if TESTNET_ADDRESS.fullmatch(address) else None
-
-
-def payment_request(ticket, kind):
-    if kind == "payment":
-        address = ticket["payment_address"]
-        memo = f"Ticket {ticket['reference']}"
-    else:
-        address = ticket["refund_address"]
-        memo = f"Refund {ticket['reference']}"
-    amount = format_taz(ticket["price_zat"])
-    encoded_memo = base64.urlsafe_b64encode(memo.encode("utf-8")).decode("ascii").rstrip("=")
-    uri = f"zcash:{address}?{urlencode({'amount': amount, 'memo': encoded_memo})}"
-    return {"address": address, "amount": amount, "memo": memo, "uri": uri}
 
 
 def get_db():
@@ -150,7 +123,7 @@ def create_app(config=None):
             abort(503, "Configure the organizer wallet and password before booking.")
         refund_address = testnet_address(request.form.get("refund_address", ""))
         if not refund_address or refund_address == receive_address:
-            flash("Enter a shielded testnet receive address from the attendee wallet.", "error")
+            flash("Check the address and checksum. Use a different shielded testnet address from the attendee wallet.", "error")
             return redirect(url_for("booking"))
 
         db = get_db()
