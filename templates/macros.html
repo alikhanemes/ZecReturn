@@ -1,0 +1,35 @@
+{% macro request_card(instruction, qr_url) %}
+  <div class="payment-grid">
+    <img class="qr" src="{{ qr_url }}" alt="Scan this Zcash payment request in your testnet wallet" width="176" height="176">
+    <div class="payment-details">
+      <span class="amount">{{ instruction.amount }} <small>TAZ</small></span>
+      <a class="button secondary" href="{{ instruction.uri }}">Open in wallet</a>
+      <label class="copy-label">Receive address
+        <span class="copy-field">
+          <input type="text" readonly value="{{ instruction.address }}" spellcheck="false">
+          <button class="button small secondary" type="button" data-copy aria-label="Copy receive address">Copy</button>
+        </span>
+      </label>
+      <label class="copy-label">Memo
+        <span class="copy-field">
+          <input type="text" readonly value="{{ instruction.memo }}">
+          <button class="button small secondary" type="button" data-copy aria-label="Copy payment memo">Copy</button>
+        </span>
+      </label>
+    </div>
+  </div>
+{% endmacro %}
+
+{% macro tx_form(action, csrf, kind) %}
+  <form class="record-form" method="post" action="{{ action }}">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>Confirmed {{ kind }} transaction ID
+      <input type="text" name="txid" placeholder="64-character transaction ID" required minlength="64" maxlength="64" spellcheck="false" autocomplete="off">
+    </label>
+    <label class="checkbox">
+      <input type="checkbox" name="wallet_checked" value="yes" required>
+      <span>I matched the amount and memo in the wallet.</span>
+    </label>
+    <button class="button" type="submit">Record {{ kind }}</button>
+  </form>
+{% endmacro %}

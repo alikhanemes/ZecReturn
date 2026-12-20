@@ -1,0 +1,71 @@
+{% extends 'base.html' %}
+{% from 'macros.html' import request_card, tx_form %}
+{% block title %}Organizer · Refund Desk{% endblock %}
+{% block content %}
+<div class="dashboard">
+  <div class="heading organizer-heading">
+    <div>
+      <h1>{{ event_name }}</h1>
+      <p>Organizer dashboard</p>
+    </div>
+    <form action="{{ url_for('logout') }}" method="post">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <button class="button secondary small" type="submit">Sign out</button>
+    </form>
+  </div>
+  <section class="panel event-summary" aria-label="Event status">
+    <div>
+      <span class="pill {{ 'warning' if cancelled else 'success' }}">{{ 'Event canceled' if cancelled else 'Bookings open' }}</span>
+      <p>{{ tickets|length }} {{ 'ticket' if tickets|length == 1 else 'tickets' }} <span class="dot">·</span> {{ refund_requests|length }} due <span class="dot">·</span> {{ format_taz(due_zat) }} TAZ to return</p>
+    </div>
+    {% if not cancelled %}
+      <details class="cancel-box">
+        <summary class="button secondary">Cancel event</summary>
+        <form action="{{ url_for('cancel_event') }}" method="post">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <p>Close bookings and make paid tickets eligible for a refund.</p>
+          <button class="button danger small" type="submit">Confirm cancellation</button>
+        </form>
+      </details>
+    {% endif %}
+  </section>
+  <h2 class="list-heading">Tickets</h2>
+  {% if not tickets %}
+    <p class="empty">No tickets yet. <a href="{{ url_for('booking') }}">Open the booking page</a>.</p>
+  {% endif %}
+  {% for ticket in tickets %}
+    <article class="panel ticket" id="ticket-{{ ticket.reference }}">
+      <div class="panel-heading">
+        <div><h3 class="mono">{{ ticket.reference }}</h3><p>{{ format_taz(ticket.price_zat) }} TAZ</p></div>
+        {% if ticket.refund_txid %}
+          <span class="pill success">Refund recorded</span>
+        {% elif ticket.reference in refund_requests %}
+          <span class="pill warning">Refund due</span>
+        {% elif ticket.payment_txid %}
+          <span class="pill success">Payment recorded</span>
+        {% else %}
+          <span class="pill">{{ 'Canceled · unpaid' if cancelled else 'Awaiting payment' }}</span>
+        {% endif %}
+      </div>
+      {% if not ticket.payment_txid %}
+        <p>Find the incoming payment in your wallet with memo <code>Ticket {{ ticket.reference }}</code>.</p>
+        {{ tx_form(url_for('record_transfer', reference=ticket.reference, kind='payment'), csrf, 'payment') }}
+      {% else %}
+        <p class="field-hint">Payment transaction ID</p>
+        <code class="block-code">{{ ticket.payment_txid }}</code>
+      {% endif %}
+      {% if ticket.reference in refund_requests %}
+        <details class="refund-details">
+          <summary>Prepare refund</summary>
+          <p>Open this request in the organizer’s testnet wallet. Check wallet history for this refund memo before sending.</p>
+          {{ request_card(refund_requests[ticket.reference], url_for('refund_qr', reference=ticket.reference)) }}
+          {{ tx_form(url_for('record_transfer', reference=ticket.reference, kind='refund'), csrf, 'refund') }}
+        </details>
+      {% elif ticket.refund_txid %}
+        <p class="field-hint">Refund transaction ID</p>
+        <code class="block-code">{{ ticket.refund_txid }}</code>
+      {% endif %}
+    </article>
+  {% endfor %}
+</div>
+{% endblock %}

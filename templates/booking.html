@@ -1,0 +1,28 @@
+{% extends 'base.html' %}
+{% block title %}Book a ticket · Refund Desk{% endblock %}
+{% block content %}
+<div class="narrow">
+  <div class="heading">
+    <h1>{{ event_name }}</h1>
+    <p>Book one ticket with shielded testnet Zcash.</p>
+  </div>
+  <section class="panel">
+    {% if cancelled %}
+      <p class="pill warning">Event canceled</p>
+      <p>Bookings are closed. Open your original ticket receipt to check its refund status.</p>
+    {% elif not ready %}
+      <h2>Set up the organizer wallet</h2>
+      <p>Set <code>REFUND_DESK_RECEIVE_ADDRESS</code> and <code>REFUND_DESK_ORGANIZER_PASSWORD</code>, then restart the app. See the project README for the testnet walkthrough.</p>
+    {% else %}
+      <div class="panel-heading"><h2>Workshop ticket</h2><div class="amount">{{ price }} <small>TAZ</small></div></div>
+      <form action="{{ url_for('book') }}" method="post">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <label for="refund-address">Your testnet refund address</label>
+        <p class="field-hint" id="refund-address-hint">Use a fresh shielded receive address from your own wallet. The organizer will use it if the event is canceled.</p>
+        <input id="refund-address" type="text" name="refund_address" aria-describedby="refund-address-hint" required maxlength="500" autocomplete="off" spellcheck="false" placeholder="utest1…">
+        <button class="button" type="submit">Create ticket</button>
+      </form>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

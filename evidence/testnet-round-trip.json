@@ -1,0 +1,30 @@
+{
+  "network": "Zcash public testnet",
+  "verification_date": "2026-12-19",
+  "ticket_reference": "465E01079B",
+  "source": "Sanitized Zingo recipient wallet records",
+  "transfers": [
+    {
+      "purpose": "ticket payment",
+      "receiving_wallet": "organizer",
+      "status": "confirmed",
+      "received_zatoshis": 1000000,
+      "network_fee_zatoshis": 2000,
+      "block_height": 4762719,
+      "pool": "Ironwood",
+      "memo": "Ticket 465E01079B",
+      "txid": "a291650ae574a9ab627557245e6626d87f1de52b5f11ac9581994cd30e1032d6"
+    },
+    {
+      "purpose": "refund",
+      "receiving_wallet": "attendee",
+      "status": "confirmed",
+      "received_zatoshis": 1000000,
+      "network_fee_zatoshis": 2000,
+      "block_height": 4762725,
+      "pool": "Ironwood",
+      "memo": "Refund 465E01079B",
+      "txid": "d2dd1cd8f7d7afd29c44085559f3cacb69e69bdd7b6b46d9984c22ca34ceeec3"
+    }
+  ]
+}

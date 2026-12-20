@@ -1,0 +1,127 @@
+import base64
+import os
+import re
+import tempfile
+import unittest
+from html import unescape
+from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
+
+from app import create_app
+
+
+# A ZIP 321 example and a synthetic address used only for local form tests.
+ORGANIZER = "ztestsapling10yy2ex5dcqkclhc7z7yrnjq2z6feyjad56ptwlfgmy77dmaqqrl9gyhprdx59qgmsnyfska2kez"
+ATTENDEE = "utest1" + "q" * 120
+PAYMENT = "a1" * 32
+REFUND = "b2" * 32
+
+
+class RefundDeskTest(unittest.TestCase):
+    def setUp(self):
+        instance = Path(__file__).resolve().parent / "instance"
+        instance.mkdir(exist_ok=True)
+        descriptor, filename = tempfile.mkstemp(prefix="refund-desk-test-", suffix=".sqlite3", dir=instance)
+        os.close(descriptor)
+        database = Path(filename)
+        self.addCleanup(database.unlink, missing_ok=True)
+        app = create_app({
+            "TESTING": True,
+            "DATABASE": database,
+            "RECEIVE_ADDRESS": ORGANIZER,
+            "ORGANIZER_PASSWORD": "local-test-password",
+        })
+        self.attendee = app.test_client()
+        self.organizer = app.test_client()
+        login = self.organizer.get("/organizer/login")
+        self.organizer.post("/organizer/login", data={"csrf": self.csrf(login), "password": "local-test-password"})
+
+    def csrf(self, response):
+        return re.search(rb'name="csrf" value="([^"]+)"', response.data)[1].decode()
+
+    def book(self):
+        home = self.attendee.get("/")
+        response = self.attendee.post("/book", data={"csrf": self.csrf(home), "refund_address": ATTENDEE})
+        self.assertEqual(response.status_code, 302)
+        receipt = self.attendee.get(response.location)
+        reference = re.search(rb'<span class="mono">([0-9A-F]+)</span>', receipt.data)[1].decode()
+        return response.location, reference
+
+    def record(self, ticket, kind, txid, *, checked=True):
+        dashboard = self.organizer.get("/organizer")
+        return self.organizer.post(f"/organizer/ticket/{ticket}/{kind}", data={
+            "csrf": self.csrf(dashboard), "txid": txid, "wallet_checked": "yes" if checked else "",
+        }, follow_redirects=True)
+
+    def cancel(self):
+        dashboard = self.organizer.get("/organizer")
+        return self.organizer.post("/organizer/cancel", data={"csrf": self.csrf(dashboard)}, follow_redirects=True)
+
+    def assert_request(self, response, address, memo):
+        uri = unescape(re.search(rb'href="(zcash:[^"]+)"', response.data)[1].decode())
+        request = urlsplit(uri)
+        query = parse_qs(request.query)
+        self.assertEqual(request.path, address)
+        self.assertEqual(query["amount"], ["0.01"])
+        self.assertEqual(base64.urlsafe_b64decode(query["memo"][0] + "==").decode(), memo)
+
+    def test_ticket_payment_cancellation_and_refund(self):
+        receipt_url, ticket = self.book()
+        receipt = self.attendee.get(receipt_url)
+        self.assert_request(receipt, ORGANIZER, f"Ticket {ticket}")
+        qr = self.attendee.get(receipt_url + "/qr")
+        self.assertEqual(qr.mimetype, "image/svg+xml")
+        self.assertIn(b"<svg", qr.data)
+
+        premature = self.record(ticket, "refund", REFUND)
+        self.assertIn(b"requires a recorded payment and a canceled event", premature.data)
+        self.record(ticket, "payment", PAYMENT)
+        self.assertIn(b"Your ticket is paid", self.attendee.get(receipt_url).data)
+
+        canceled = self.cancel()
+        self.assert_request(canceled, ATTENDEE, f"Refund {ticket}")
+        self.assertIn(b"Refund due", self.attendee.get(receipt_url).data)
+        self.assertEqual(self.attendee.get(receipt_url + "/qr").status_code, 404)
+
+        self.record(ticket, "refund", REFUND)
+        receipt = self.attendee.get(receipt_url)
+        self.assertIn(b"Refund recorded", receipt.data)
+        self.assertIn(REFUND.encode(), receipt.data)
+        self.assertNotIn(ATTENDEE.encode(), receipt.data)
+        self.assertEqual(self.organizer.get(f"/organizer/refund/{ticket}/qr").status_code, 404)
+
+    def test_unauthorized_transfer_and_cancel_are_blocked(self):
+        _, ticket = self.book()
+        token = self.csrf(self.attendee.get("/"))
+        self.assertEqual(self.attendee.post("/organizer/cancel", data={"csrf": token}).location, "/organizer/login")
+        rejected = self.attendee.post(f"/organizer/ticket/{ticket}/payment", data={"csrf": token, "txid": PAYMENT})
+        self.assertEqual(rejected.location, "/organizer/login")
+        self.assertEqual(self.organizer.post("/organizer/cancel").status_code, 400)
+        self.assertIn(b"Bookings open", self.organizer.get("/organizer").data)
+
+    def test_transfer_id_cannot_be_reused(self):
+        _, first = self.book()
+        second_url, second = self.book()
+        unchecked = self.record(first, "payment", PAYMENT, checked=False)
+        self.assertIn(b"Confirm the transfer details", unchecked.data)
+        self.record(first, "payment", PAYMENT)
+        duplicate = self.record(second, "payment", PAYMENT)
+        self.assertIn(b"already been recorded", duplicate.data)
+        self.assertIn(b"Awaiting payment", self.attendee.get(second_url).data)
+        self.cancel()
+        same_transfer = self.record(first, "refund", PAYMENT)
+        self.assertIn(b"already been recorded", same_transfer.data)
+
+    def test_cancellation_closes_booking_and_allows_late_payment_to_be_refunded(self):
+        receipt_url, ticket = self.book()
+        open_form = self.attendee.get("/")
+        self.cancel()
+        self.assertIn(b"This ticket is closed", self.attendee.get(receipt_url).data)
+        closed = self.attendee.post("/book", data={"csrf": self.csrf(open_form), "refund_address": ATTENDEE})
+        self.assertEqual(closed.location, "/")
+        self.record(ticket, "payment", PAYMENT)
+        self.assertIn(b"Refund due", self.attendee.get(receipt_url).data)
+
+
+if __name__ == "__main__":
+    unittest.main()

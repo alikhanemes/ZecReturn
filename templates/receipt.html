@@ -1,0 +1,45 @@
+{% extends 'base.html' %}
+{% from 'macros.html' import request_card %}
+{% block title %}Ticket {{ ticket.reference }} · Refund Desk{% endblock %}
+{% block content %}
+<div class="narrow">
+  <div class="heading">
+    <h1>Ticket receipt</h1>
+    <p>{{ event_name }} <span class="dot">·</span> <span class="mono">{{ ticket.reference }}</span></p>
+  </div>
+  <section class="panel receipt">
+    {% if ticket.refund_txid %}
+      <span class="pill success">Refund recorded</span>
+      <h2>Check your wallet for the refund</h2>
+      <p>The organizer recorded a refund of <strong>{{ format_taz(ticket.price_zat) }} TAZ</strong>. Match the transaction ID in your testnet wallet.</p>
+      <code class="block-code">{{ ticket.refund_txid }}</code>
+    {% elif cancelled %}
+      <span class="pill warning">Event canceled</span>
+      {% if ticket.payment_txid %}
+        <h2>Refund due</h2>
+        <p>The organizer will return <strong>{{ format_taz(ticket.price_zat) }} TAZ</strong> to the address you supplied.</p>
+      {% else %}
+        <h2>This ticket is closed</h2>
+        <p>If you already sent payment, keep this receipt so the organizer can match it in their wallet.</p>
+      {% endif %}
+    {% elif ticket.payment_txid %}
+      <span class="pill success">Payment recorded</span>
+      <h2>Your ticket is paid</h2>
+      <p>The organizer matched your payment in their testnet wallet.</p>
+    {% else %}
+      <span class="pill">Awaiting payment</span>
+      <h2>Pay for your ticket</h2>
+      <p>Use your testnet wallet. If you enter the payment manually, include the memo so the organizer can match your ticket.</p>
+      {{ request_card(instruction, url_for('payment_qr', token=ticket.receipt)) }}
+    {% endif %}
+    {% if ticket.payment_txid %}
+      <p class="field-hint">Payment transaction ID</p>
+      <code class="block-code">{{ ticket.payment_txid }}</code>
+    {% endif %}
+  </section>
+  <div class="receipt-footer">
+    <p>Save this private receipt link to check your ticket later.</p>
+    <a class="button secondary small" href="{{ url_for('receipt_page', token=ticket.receipt) }}">Refresh status</a>
+  </div>
+</div>
+{% endblock %}
