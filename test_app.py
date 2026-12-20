@@ -1,6 +1,7 @@
 import base64
 import os
 import re
+import sqlite3
 import tempfile
 import unittest
 from html import unescape
@@ -24,9 +25,9 @@ class RefundDeskTest(unittest.TestCase):
         instance.mkdir(exist_ok=True)
         descriptor, filename = tempfile.mkstemp(prefix="refund-desk-test-", suffix=".sqlite3", dir=instance)
         os.close(descriptor)
-        database = Path(filename)
+        self.database = database = Path(filename)
         self.addCleanup(database.unlink, missing_ok=True)
-        app = create_app({
+        self.app = app = create_app({
             "TESTING": True,
             "DATABASE": database,
             "RECEIVE_ADDRESS": ORGANIZER,
@@ -85,6 +86,52 @@ class RefundDeskTest(unittest.TestCase):
     def test_exact_zatoshis(self):
         for value, expected in [(1, "0.00000001"), (100_000_000, "1"), (123_456_789, "1.23456789")]:
             self.assertEqual(format_taz(value), expected)
+
+    def test_receipt_is_scoped_and_never_stored_as_a_bearer_link(self):
+        url, ticket = self.book()
+        other_url, other = self.book()
+        token = url.rsplit("/", 1)[1]
+        with sqlite3.connect(self.database) as db:
+            digest = db.execute("SELECT receipt FROM tickets WHERE reference = ?", (ticket,)).fetchone()[0]
+        db.close()
+        self.assertEqual(len(digest), 64)
+        self.assertNotIn(token, digest)
+        self.assertEqual(self.attendee.get("/receipt/" + digest).status_code, 404)
+        self.assertEqual(self.attendee.get("/receipt/" + ticket).status_code, 404)
+        self.assertNotIn(other.encode(), self.attendee.get(url).data)
+        self.assertNotIn(token.encode(), self.organizer.get("/organizer").data)
+        self.assertNotIn(ticket.encode(), self.attendee.get(other_url).data)
+        self.assertEqual(self.attendee.get("/", headers={"Host": "example.org"}).status_code, 400)
+        for route in (url, url + "/qr", "/organizer"):
+            response = self.organizer.get(route)
+            self.assertEqual(response.headers["Cache-Control"], "no-store")
+            self.assertEqual(response.headers["Referrer-Policy"], "no-referrer")
+            self.assertIn("frame-ancestors 'none'", response.headers["Content-Security-Policy"])
+
+    def test_legacy_receipt_survives_restart(self):
+        url, ticket = self.book()
+        token = url.rsplit("/", 1)[1]
+        with sqlite3.connect(self.database) as db:
+            db.execute("UPDATE tickets SET receipt=? WHERE reference=?", (token, ticket))
+        db.close()
+        for _ in range(2):
+            restarted = create_app({"DATABASE": self.database, "TESTING": True})
+            self.assertIn(ticket.encode(), restarted.test_client().get(url).data)
+
+    def test_logout_blocks_refund_qr_and_stale_forms(self):
+        _, ticket = self.book()
+        self.record(ticket, "payment", PAYMENT)
+        dashboard = self.cancel()
+        qr = f"/organizer/refund/{ticket}/qr"
+        self.assertEqual(self.organizer.get(qr).mimetype, "image/svg+xml")
+        self.assertEqual(self.attendee.get(qr).location, "/organizer/login")
+        csrf = self.csrf(dashboard)
+        self.organizer.post("/organizer/logout", data={"csrf": csrf})
+        self.assertEqual(self.organizer.get(qr).location, "/organizer/login")
+        stale = self.organizer.post(f"/organizer/ticket/{ticket}/refund", data={
+            "csrf": csrf, "txid": REFUND, "wallet_checked": "yes",
+        })
+        self.assertEqual(stale.status_code, 400)
 
     def test_ticket_payment_cancellation_and_refund(self):
         receipt_url, ticket = self.book()

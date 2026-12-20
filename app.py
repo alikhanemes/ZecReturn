@@ -1,3 +1,4 @@
+import hashlib
 import io
 import os
 import re
@@ -49,6 +50,11 @@ LEFT JOIN transfers AS refund ON refund.ticket = tickets.reference AND refund.ki
 """
 
 
+def receipt_digest(token):
+    # A random 192-bit bearer token belongs in the attendee's URL only.
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
 def get_db():
     if "db" not in g:
         g.db = sqlite3.connect(g.database)
@@ -68,6 +74,8 @@ def create_app(config=None):
         DATABASE=os.environ.get("REFUND_DESK_DB") or str(Path(app.instance_path) / "refund-desk.sqlite3"),
         RECEIVE_ADDRESS=os.environ.get("REFUND_DESK_RECEIVE_ADDRESS", ""),
         ORGANIZER_PASSWORD=os.environ.get("REFUND_DESK_ORGANIZER_PASSWORD", ""),
+        SESSION_COOKIE_SAMESITE="Strict",
+        TRUSTED_HOSTS=["127.0.0.1", "localhost"],
         MAX_CONTENT_LENGTH=16_384,
     )
     if config:
@@ -80,6 +88,11 @@ def create_app(config=None):
     database.parent.mkdir(parents=True, exist_ok=True)
     with sqlite3.connect(database) as db:
         db.executescript(SCHEMA)
+        # Upgrade existing 32-character links without invalidating bookmarks.
+        db.execute("BEGIN IMMEDIATE")
+        legacy = db.execute("SELECT receipt FROM tickets WHERE length(receipt) = 32").fetchall()
+        for (token,) in legacy:
+            db.execute("UPDATE tickets SET receipt = ? WHERE receipt = ?", (receipt_digest(token), token))
     db.close()
 
     @app.before_request
@@ -90,7 +103,7 @@ def create_app(config=None):
             supplied = request.form.get("csrf", "").encode("utf-8")
             if not expected or not secrets.compare_digest(expected, supplied):
                 abort(400, "This form expired. Reload the page and try again.")
-        if request.endpoint in {"organizer", "cancel_event", "record_transfer", "refund_qr", "logout"}:
+        if request.path.startswith("/organizer") and request.endpoint != "login":
             if not session.get("organizer"):
                 return redirect(url_for("login"))
 
@@ -105,6 +118,11 @@ def create_app(config=None):
         response.headers["Cache-Control"] = "no-store"
         response.headers["Referrer-Policy"] = "no-referrer"
         response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["Content-Security-Policy"] = (
+            "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; "
+            "form-action 'self'; object-src 'none'"
+        )
+        response.headers["X-Frame-Options"] = "DENY"
         return response
 
     @app.context_processor
@@ -136,26 +154,26 @@ def create_app(config=None):
                 return redirect(url_for("booking"))
             db.execute(
                 "INSERT INTO tickets (reference, receipt, payment_address, refund_address, price_zat) VALUES (?, ?, ?, ?, ?)",
-                (reference, receipt, receive_address, refund_address, PRICE_ZAT),
+                (reference, receipt_digest(receipt), receive_address, refund_address, PRICE_ZAT),
             )
         return redirect(url_for("receipt_page", token=receipt))
 
     @app.get("/receipt/<token>")
     def receipt_page(token):
         db = get_db()
-        ticket = db.execute(TICKET_QUERY + " WHERE tickets.receipt = ?", (token,)).fetchone()
+        ticket = db.execute(TICKET_QUERY + " WHERE tickets.receipt = ?", (receipt_digest(token),)).fetchone()
         if ticket is None:
             abort(404)
         cancelled = event_cancelled(db)
         instruction = None
         if not cancelled and not ticket["payment_txid"]:
             instruction = payment_request(ticket, "payment")
-        return render_template("receipt.html", ticket=ticket, cancelled=cancelled, instruction=instruction)
+        return render_template("receipt.html", ticket=ticket, token=token, cancelled=cancelled, instruction=instruction)
 
     @app.get("/receipt/<token>/qr")
     def payment_qr(token):
         db = get_db()
-        ticket = db.execute(TICKET_QUERY + " WHERE tickets.receipt = ?", (token,)).fetchone()
+        ticket = db.execute(TICKET_QUERY + " WHERE tickets.receipt = ?", (receipt_digest(token),)).fetchone()
         if ticket is None or ticket["payment_txid"] or event_cancelled(db):
             abort(404)
         return qr_response(payment_request(ticket, "payment")["uri"])
@@ -253,4 +271,4 @@ if __name__ == "__main__":
     import logging
 
     logging.getLogger("werkzeug").setLevel(logging.ERROR)
-    create_app().run(host="127.0.0.1", port=int(os.environ.get("REFUND_DESK_PORT", "8000")))
+    create_app().run(debug=False, host="127.0.0.1", port=int(os.environ.get("REFUND_DESK_PORT", "8000")))

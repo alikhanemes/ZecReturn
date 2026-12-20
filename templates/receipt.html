@@ -30,7 +30,7 @@
       <span class="pill">Awaiting payment</span>
       <h2>Pay for your ticket</h2>
       <p>Use your testnet wallet. If you enter the payment manually, include the memo so the organizer can match your ticket.</p>
-      {{ request_card(instruction, url_for('payment_qr', token=ticket.receipt)) }}
+      {{ request_card(instruction, url_for('payment_qr', token=token)) }}
     {% endif %}
     {% if ticket.payment_txid %}
       <p class="field-hint">Payment transaction ID</p>
@@ -39,7 +39,7 @@
   </section>
   <div class="receipt-footer">
     <p>Save this private receipt link to check your ticket later.</p>
-    <a class="button secondary small" href="{{ url_for('receipt_page', token=ticket.receipt) }}">Refresh status</a>
+    <a class="button secondary small" href="{{ url_for('receipt_page', token=token) }}">Refresh status</a>
   </div>
 </div>
 {% endblock %}

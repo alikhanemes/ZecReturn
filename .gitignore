@@ -5,3 +5,11 @@ __pycache__/
 .env
 .wallet-tools/
 instance/
+*.sqlite3*
+*.db
+*.db-*
+.env.*
+*.log
+*.pem
+*.key
+*.wallet
