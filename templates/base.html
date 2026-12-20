@@ -3,14 +3,14 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{% block title %}Refund Desk{% endblock %}</title>
+  <title>{% block title %}ZecReturn{% endblock %}</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
   <script src="{{ url_for('static', filename='copy.js') }}" defer></script>
 </head>
 <body>
   <header class="topbar">
     <div class="topbar-inner">
-      <a class="brand" href="{{ url_for('booking') }}"><span class="brand-mark" aria-hidden="true">↶</span> Refund Desk</a>
+      <a class="brand" href="{{ url_for('booking') }}"><span class="brand-mark" aria-hidden="true">↶</span> ZecReturn</a>
       <nav aria-label="Views">
         <span class="network">Zcash testnet</span>
         <a href="{{ url_for('organizer') }}">Organizer</a>
@@ -18,6 +18,9 @@
     </div>
   </header>
   <main class="page">
+    {% if replay %}
+      <p class="notice replay"><strong>Offline replay</strong> &middot; Archived testnet records with substitute addresses. Wallet actions are disabled.</p>
+    {% endif %}
     {% for category, message in get_flashed_messages(with_categories=true) %}
       <p class="notice {{ category }}" role="status">{{ message }}</p>
     {% endfor %}

@@ -1,6 +1,6 @@
 {% extends 'base.html' %}
-{% from 'macros.html' import request_card %}
-{% block title %}Ticket {{ ticket.reference }} · Refund Desk{% endblock %}
+{% from 'macros.html' import request_card with context %}
+{% block title %}Ticket {{ ticket.reference }} · ZecReturn{% endblock %}
 {% block content %}
 <div class="narrow">
   <div class="heading">
@@ -29,7 +29,11 @@
     {% else %}
       <span class="pill">Awaiting payment</span>
       <h2>Pay for your ticket</h2>
+      {% if replay %}
+      <p>Keep this receipt open. <a href="{{ url_for('organizer') }}" target="_blank" rel="noopener">Open the organizer dashboard</a> to match the archived payment, cancel the event and record the refund.</p>
+      {% else %}
       <p>Use your testnet wallet. If you enter the payment manually, include the memo so the organizer can match your ticket.</p>
+      {% endif %}
       {{ request_card(instruction, url_for('payment_qr', token=token)) }}
     {% endif %}
     {% if ticket.payment_txid %}

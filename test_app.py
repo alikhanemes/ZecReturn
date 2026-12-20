@@ -1,4 +1,5 @@
 import base64
+import json
 import os
 import re
 import sqlite3
@@ -9,12 +10,10 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from app import create_app
+from replay import ATTENDEE, EVIDENCE, ORGANIZER, check_records, replay_app
 from zcash import format_taz, testnet_address
 
 
-# Public testnet examples for offline tests only. Never fund these addresses.
-ORGANIZER = "ztestsapling10yy2ex5dcqkclhc7z7yrnjq2z6feyjad56ptwlfgmy77dmaqqrl9gyhprdx59qgmsnyfska2kez"
-ATTENDEE = "utest1jha9q2fwxjug08svdhza6jgmvvfdqyujqes80kj2gpmjsytcltjsslzpjj5gy8z2958yhdlqn4568jeu5d9fec6yme4rh3g4lqvvkjh8"
 PAYMENT = "a1" * 32
 REFUND = "b2" * 32
 
@@ -132,6 +131,64 @@ class RefundDeskTest(unittest.TestCase):
             "csrf": csrf, "txid": REFUND, "wallet_checked": "yes",
         })
         self.assertEqual(stale.status_code, 400)
+
+    def test_multi_ticket_balance_retry_and_unpaid_ticket(self):
+        first_url, first = self.book()
+        second_url, second = self.book()
+        unpaid_url, unpaid = self.book()
+        for invalid in ("0" * 64, "g" * 64, "1234"):
+            self.assertIn(b"64-character", self.record(first, "payment", invalid).data)
+        self.record(first, "payment", PAYMENT.upper())
+        self.record(first, "payment", PAYMENT)
+        self.record(second, "payment", "c3" * 32)
+        self.assertIn(b"0.02 TAZ to return", self.cancel().data)
+        self.assertIn(b"requires a recorded payment", self.record(unpaid, "refund", REFUND).data)
+        self.record(first, "refund", REFUND)
+        retry = self.record(first, "refund", REFUND)
+        self.assertIn(b"0.01 TAZ to return", retry.data)
+        self.assertIn(b"already been recorded", self.record(first, "refund", "d4" * 32).data)
+        self.assertIn(b"Refund recorded", self.attendee.get(first_url).data)
+        self.assertIn(b"Refund due", self.attendee.get(second_url).data)
+        self.assertIn(b"This ticket is closed", self.attendee.get(unpaid_url).data)
+        self.assertIn(b"0 TAZ to return", self.record(second, "refund", "d4" * 32).data)
+
+    def test_replay_uses_archived_ids_without_exposing_wallet_actions(self):
+        with replay_app() as app:
+            self.attendee = app.test_client()
+            self.organizer = app.test_client()
+            records = app.config["REPLAY"]
+            login = self.organizer.get("/organizer/login")
+            self.organizer.post("/organizer/login", data={"csrf": self.csrf(login), "password": "replay"})
+            receipt, ticket = self.book()
+            self.assertEqual(ticket, records["reference"])
+            self.assertIn(b"Offline replay", self.attendee.get(receipt).data)
+            self.assertNotIn(b"zcash:", self.attendee.get(receipt).data)
+            self.assertEqual(self.attendee.get(receipt + "/qr").status_code, 404)
+            again = self.attendee.post("/book", data={"csrf": self.csrf(self.attendee.get("/"))})
+            self.assertEqual(again.location, "/organizer")
+            self.assertIn(b"does not match", self.record(ticket, "payment", PAYMENT).data)
+            payment, refund = (records[k]["txid"] for k in ("payment", "refund"))
+            self.assertIn(payment.encode(), self.organizer.get("/organizer").data)
+            self.record(ticket, "payment", payment)
+            due = self.cancel()
+            self.assertIn(b"0.01 TAZ to return", due.data)
+            self.assertIn(refund.encode(), due.data)
+            self.assertNotIn(b"zcash:", due.data)
+            self.assertEqual(self.organizer.get(f"/organizer/refund/{ticket}/qr").status_code, 404)
+            self.assertIn(b"0 TAZ to return", self.record(ticket, "refund", refund).data)
+            final = self.attendee.get(receipt)
+            self.assertIn(b"Refund recorded", final.data)
+            self.assertIn(payment.encode(), final.data)
+            self.assertIn(refund.encode(), final.data)
+
+    def test_replay_rejects_inconsistent_wallet_records(self):
+        for field, value in [("status", "pending"), ("received_zatoshis", 999_999),
+                             ("memo", "Refund OTHER"), ("block_height", 1), ("receiving_wallet", "organizer")]:
+            with self.subTest(field=field):
+                records = json.loads(EVIDENCE.read_text(encoding="utf-8"))
+                records["transfers"][1][field] = value
+                with self.assertRaises(ValueError):
+                    check_records(records)
 
     def test_ticket_payment_cancellation_and_refund(self):
         receipt_url, ticket = self.book()

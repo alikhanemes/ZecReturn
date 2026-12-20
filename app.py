@@ -81,6 +81,7 @@ def create_app(config=None):
     if config:
         app.config.update(config)
 
+    replay = app.config.get("REPLAY")
     receive_address = testnet_address(app.config["RECEIVE_ADDRESS"])
     password = app.config["ORGANIZER_PASSWORD"].encode("utf-8")
     ready = bool(receive_address and password)
@@ -98,6 +99,8 @@ def create_app(config=None):
     @app.before_request
     def request_setup():
         g.database = database
+        if replay and request.endpoint in {"payment_qr", "refund_qr"}:
+            abort(404)
         if request.method == "POST":
             expected = session.get("csrf", "").encode("utf-8")
             supplied = request.form.get("csrf", "").encode("utf-8")
@@ -129,7 +132,7 @@ def create_app(config=None):
     def template_values():
         if "csrf" not in session:
             session["csrf"] = secrets.token_urlsafe(24)
-        return {"csrf": session["csrf"], "event_name": EVENT_NAME, "format_taz": format_taz}
+        return {"replay": replay, "csrf": session["csrf"], "event_name": EVENT_NAME, "format_taz": format_taz}
 
     @app.get("/")
     def booking():
@@ -139,19 +142,22 @@ def create_app(config=None):
     def book():
         if not ready:
             abort(503, "Configure the organizer wallet and password before booking.")
-        refund_address = testnet_address(request.form.get("refund_address", ""))
+        refund_address = replay["attendee"] if replay else testnet_address(request.form.get("refund_address", ""))
         if not refund_address or refund_address == receive_address:
             flash("Check the address and checksum. Use a different shielded testnet address from the attendee wallet.", "error")
             return redirect(url_for("booking"))
 
         db = get_db()
-        reference = secrets.token_hex(5).upper()
+        reference = replay["reference"] if replay else secrets.token_hex(5).upper()
         receipt = secrets.token_urlsafe(24)
         with db:
             db.execute("BEGIN IMMEDIATE")
             if event_cancelled(db):
                 flash("Bookings are closed for this event.", "error")
                 return redirect(url_for("booking"))
+            if replay and db.execute("SELECT 1 FROM tickets").fetchone():
+                flash("Replay already started. Use the original receipt or restart replay.py.", "error")
+                return redirect(url_for("organizer"))
             db.execute(
                 "INSERT INTO tickets (reference, receipt, payment_address, refund_address, price_zat) VALUES (?, ?, ?, ?, ?)",
                 (reference, receipt_digest(receipt), receive_address, refund_address, PRICE_ZAT),
@@ -232,6 +238,9 @@ def create_app(config=None):
         if not TXID.fullmatch(txid) or txid == "0" * 64:
             flash("Enter the 64-character transaction ID from the wallet.", "error")
             return redirect(url_for("organizer"))
+        if replay and txid != replay[kind]["txid"]:
+            flash("That ID does not match the archived wallet record.", "error")
+            return redirect(url_for("organizer"))
         if request.form.get("wallet_checked") != "yes":
             flash("Confirm the transfer details in the wallet before recording it.", "error")
             return redirect(url_for("organizer"))
@@ -252,7 +261,7 @@ def create_app(config=None):
             except sqlite3.IntegrityError:
                 flash("This wallet transaction or ticket action has already been recorded.", "error")
                 return redirect(url_for("organizer"))
-        flash(f"Wallet-checked {kind} recorded for ticket {reference}.", "success")
+        flash(f"{kind.capitalize()} recorded for ticket {reference}.", "success")
         return redirect(url_for("organizer"))
 
     return app

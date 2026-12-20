@@ -1,6 +1,6 @@
 {% extends 'base.html' %}
-{% from 'macros.html' import request_card, tx_form %}
-{% block title %}Organizer · Refund Desk{% endblock %}
+{% from 'macros.html' import request_card, tx_form with context %}
+{% block title %}Organizer · ZecReturn{% endblock %}
 {% block content %}
 <div class="dashboard">
   <div class="heading organizer-heading">
@@ -57,7 +57,7 @@
       {% if ticket.reference in refund_requests %}
         <details class="refund-details">
           <summary>Prepare refund</summary>
-          <p>Open this request in the organizer’s testnet wallet. Check wallet history for this refund memo before sending.</p>
+          {% if not replay %}<p>Open this request in the organizer’s testnet wallet. Check wallet history for this refund memo before sending.</p>{% endif %}
           {{ request_card(refund_requests[ticket.reference], url_for('refund_qr', reference=ticket.reference)) }}
           {{ tx_form(url_for('record_transfer', reference=ticket.reference, kind='refund'), csrf, 'refund') }}
         </details>

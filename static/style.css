@@ -96,3 +96,13 @@ details[open] > summary { margin-bottom: 9px; }
   .event-summary, .receipt-footer { align-items: flex-start; flex-direction: column; }
   .organizer-heading { align-items: flex-start; }
 }
+
+.replay { background: var(--amber-soft); color: var(--amber); }
+.archive { padding: 14px; margin-bottom: 14px; border-left: 3px solid var(--green); background: var(--green-soft); }
+.archive p { margin: 5px 0; font-size: 0.91rem; }
+.copy-field input { min-width: 0; }
+@media (max-width: 420px) {
+  .topbar-inner { flex-wrap: wrap; padding-block: 10px; }
+  .panel-heading { flex-wrap: wrap; }
+  .organizer-heading { flex-direction: column; }
+}

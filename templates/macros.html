@@ -1,4 +1,7 @@
 {% macro request_card(instruction, qr_url) %}
+  {% if replay %}
+    <p class="field-hint">Request preview &middot; {{ instruction.amount }} TAZ &middot; <code>{{ instruction.memo }}</code></p>
+  {% else %}
   <div class="payment-grid">
     <img class="qr" src="{{ qr_url }}" alt="Scan this Zcash payment request in your testnet wallet" width="176" height="176">
     <div class="payment-details">
@@ -18,17 +21,27 @@
       </label>
     </div>
   </div>
+  {% endif %}
 {% endmacro %}
 
 {% macro tx_form(action, csrf, kind) %}
   <form class="record-form" method="post" action="{{ action }}">
     <input type="hidden" name="csrf" value="{{ csrf }}">
+    {% if replay %}
+      {% set row = replay[kind] %}
+      <div class="archive">
+        <strong>Archived {{ row.receiving_wallet }} wallet</strong>
+        <p>Block {{ row.block_height }} &middot; {{ row.pool }} &middot; {{ row.status }}</p>
+        <p>{{ format_taz(row.received_zatoshis) }} TAZ &middot; <code>{{ row.memo }}</code></p>
+        <code class="block-code">{{ row.txid }}</code>
+      </div>
+    {% endif %}
     <label>Confirmed {{ kind }} transaction ID
-      <input type="text" name="txid" placeholder="64-character transaction ID" required minlength="64" maxlength="64" spellcheck="false" autocomplete="off">
+      <input type="text" name="txid" {% if replay %}value="{{ row.txid }}" {% endif %}placeholder="64-character transaction ID" required minlength="64" maxlength="64" spellcheck="false" autocomplete="off">
     </label>
     <label class="checkbox">
       <input type="checkbox" name="wallet_checked" value="yes" required>
-      <span>I matched the amount and memo in the wallet.</span>
+      <span>{% if replay %}I matched the amount and memo in the archived record.{% else %}I verified confirmation, amount, memo and destination in my wallet.{% endif %}</span>
     </label>
     <button class="button" type="submit">Record {{ kind }}</button>
   </form>

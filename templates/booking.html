@@ -1,5 +1,5 @@
 {% extends 'base.html' %}
-{% block title %}Book a ticket · Refund Desk{% endblock %}
+{% block title %}Book a ticket · ZecReturn{% endblock %}
 {% block content %}
 <div class="narrow">
   <div class="heading">
@@ -17,9 +17,13 @@
       <div class="panel-heading"><h2>Workshop ticket</h2><div class="amount">{{ price }} <small>TAZ</small></div></div>
       <form action="{{ url_for('book') }}" method="post">
         <input type="hidden" name="csrf" value="{{ csrf }}">
+        {% if replay %}
+        <p>Recreate ticket <code>{{ replay.reference }}</code> with a sample return address. Keep the receipt open and use the Organizer link in a second tab.</p>
+        {% else %}
         <label for="refund-address">Your testnet refund address</label>
         <p class="field-hint" id="refund-address-hint">Use a fresh shielded receive address from your own wallet. The organizer will use it if the event is canceled.</p>
         <input id="refund-address" type="text" name="refund_address" aria-describedby="refund-address-hint" required maxlength="500" autocomplete="off" spellcheck="false" placeholder="utest1…">
+        {% endif %}
         <button class="button" type="submit">Create ticket</button>
       </form>
     {% endif %}
